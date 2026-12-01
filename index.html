@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a090d">
+<title>12月王鹏祥和刘昱妃</title>
+<style>
+:root{
+  --bg:#0a090d;
+  --accent:#ff2d5e;
+  --accent-soft:#ffb3c4;
+  --ink:#f6eff2;
+  --muted:#8d8391;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:radial-gradient(120% 90% at 50% 0%,#1c0e18 0%,var(--bg) 62%);
+  color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  overflow:hidden;
+  -webkit-font-smoothing:antialiased;
+  -webkit-text-size-adjust:100%;
+  touch-action:manipulation;
+}
+.page{height:100%;display:grid;grid-template-rows:auto 1fr auto;min-width:0}
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:14px 18px 0;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);
+}
+.brand{display:flex;align-items:center;gap:8px;color:var(--accent-soft)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent)}
+.stage{position:relative;min-height:0;min-width:0;overflow:hidden}
+#cv{display:block;width:100%;height:100%}
+.bottombar{
+  display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;
+  padding:12px 18px calc(14px + env(safe-area-inset-bottom));
+}
+button{
+  appearance:none;border:1px solid rgba(255,45,94,.34);background:rgba(255,45,94,.08);
+  color:var(--accent-soft);font:inherit;font-size:13px;padding:9px 16px;border-radius:999px;
+  cursor:pointer;transition:background .2s,border-color .2s,color .2s;
+}
+button:hover{background:rgba(255,45,94,.18)}
+button:active{transform:scale(.98)}
+button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#190a10}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (max-width:480px){
+  .topbar{padding:12px 14px 0;font-size:10px;letter-spacing:.12em}
+  .bottombar{padding:10px 14px calc(12px + env(safe-area-inset-bottom));gap:8px}
+  button{font-size:12px;padding:8px 13px}
+}
+@media (prefers-reduced-motion: reduce){
+  button{transition:none}
+}
+</style>
+</head>
+<body data-component="Page">
+<div class="page">
+  <header class="topbar" data-component="TopBar">
+    <div class="brand"><span class="dot"></span><span>Heart · Text</span></div>
+    <div id="countLabel" aria-live="polite">0 / 0</div>
+  </header>
+  <main class="stage" data-component="Stage">
+    <h1 class="sr-only">12月王鹏祥和刘昱妃</h1>
+    <canvas id="cv" aria-hidden="true"></canvas>
+  </main>
+  <footer class="bottombar" data-component="BottomBar">
+    <button id="btnFill" type="button" aria-pressed="true">实心</button>
+    <button id="btnOutline" type="button" aria-pressed="false">描边</button>
+    <button id="btnReplay" type="button">重播</button>
+  </footer>
+</div>
+<noscript><p style="padding:24px;color:#ffb3c4">请开启 JavaScript 才能查看心形文字。</p></noscript>
+<script>
+(function () {
+  "use strict";
+
+  var TEXT = "12月王鹏祥和刘昱妃";
+  var CHARS = Array.from(TEXT);
+  var FADE = 0.45;
+  var REVEAL_TOTAL = 5.6;
+  var HB = { x0: -1.138, x1: 1.138, y0: -0.998, y1: 1.236 };
+  var FONT_STACK = '"PingFang SC","Microsoft YaHei","Hiragino Sans GB",system-ui,sans-serif';
+
+  var cv = document.getElementById("cv");
+  var ctx = cv.getContext("2d");
+  var countLabel = document.getElementById("countLabel");
+  var btnFill = document.getElementById("btnFill");
+  var btnOutline = document.getElementById("btnOutline");
+  var btnReplay = document.getElementById("btnReplay");
+
+  var mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+  var prefersReduced = mq.matches;
+
+  var view = { w: 0, h: 0, dpr: 1 };
+  var state = { mode: "fill", time: 0, revealStart: 0, raf: 0, last: 0 };
+  var art = null;
+  var motes = [];
+  var shown = -1;
+
+  function inside(x, y) {
+    var a = x * x + y * y - 1;
+    return a * a * a - x * x * y * y * y < 0;
+  }
+
+  function runsAt(y, stepX) {
+    var runs = [];
+    var N = 600;
+    var span = HB.x1 - HB.x0;
+    var inRun = false;
+    var start = 0;
+    for (var i = 0; i <= N; i++) {
+      var x = HB.x0 + span * (i / N);
+      var ok = inside(x, y);
+      if (ok && !inRun) {
+        inRun = true;
+        start = x;
+      } else if (!ok && inRun) {
+        inRun = false;
+        if (x - start > stepX * 0.45) runs.push({ a: start, b: x, w: x - start });
+      }
+    }
+    if (inRun && HB.x1 - start > stepX * 0.45) {
+      runs.push({ a: start, b: HB.x1, w: HB.x1 - start });
+    }
+    return runs;
+  }
+
+  function build() {
+    var w = view.w, h = view.h;
+    if (w < 2 || h < 2) return null;
+
+    var targetH = Math.min(w * 0.84, h * 0.88);
+    var rows = Math.max(18, Math.min(40, Math.round(targetH / 15)));
+    var hy = HB.y1 - HB.y0;
+    var hx = HB.x1 - HB.x0;
+    var unit = targetH / hy;
+    var dy = hy / rows;
+    var stepX = dy * 0.92;
+    var lineH = dy * unit;
+    var fontSize = lineH * 0.9;
+    var cxh = HB.x0 + hx / 2;
+    var cyh = HB.y0 + hy / 2;
+
+    var rowData = [];
+    var queue = [];
+    var idx = 0;
+    var r, k, i;
+
+    for (r = 0; r < rows; r++) {
+      var yh = HB.y1 - (r + 0.5) * dy;
+      var runs = runsAt(yh, stepX);
+      var entry = { endT: -1, chars: [] };
+      for (k = 0; k < runs.length; k++) {
+        var run = runs[k];
+        var n = Math.max(1, Math.round(run.w / stepX));
+        for (i = 0; i < n; i++) {
+          var xh = run.a + run.w * (i + 0.5) / n;
+          var c = {
+            ch: CHARS[idx % CHARS.length],
+            x: w / 2 + (xh - cxh) * unit,
+            y: h / 2 - (yh - cyh) * unit,
+            t: 0
+          };
+          entry.chars.push(c);
+          queue.push(c);
+          idx++;
+        }
+      }
+      rowData.push(entry);
+    }
+
+    var total = queue.length;
+    var stagger = Math.min(0.05, REVEAL_TOTAL / Math.max(1, total));
+    for (i = 0; i < queue.length; i++) queue[i].t = i * stagger;
+
+    for (r = 0; r < rowData.length; r++) {
+      var cs = rowData[r].chars;
+      if (cs.length) rowData[r].endT = cs[cs.length - 1].t + FADE;
+    }
+
+    var dpr = view.dpr;
+    var cache = document.createElement("canvas");
+    cache.width = Math.max(1, Math.round(w * dpr));
+    cache.height = Math.max(1, Math.round(h * dpr));
+    var cctx = cache.getContext("2d");
+    cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    var topPx = h / 2 - (HB.y1 - cyh) * unit;
+    var botPx = h / 2 - (HB.y0 - cyh) * unit;
+    var gradCache = cctx.createLinearGradient(0, botPx, 0, topPx);
+    gradCache.addColorStop(0, "#ff2d5e");
+    gradCache.addColorStop(0.55, "#ff5c85");
+    gradCache.addColorStop(1, "#ffc2d1");
+    var gradMain = ctx.createLinearGradient(0, botPx, 0, topPx);
+    gradMain.addColorStop(0, "#ff2d5e");
+    gradMain.addColorStop(0.55, "#ff5c85");
+    gradMain.addColorStop(1, "#ffc2d1");
+
+    return {
+      cache: cache,
+      cctx: cctx,
+      grad: gradCache,
+      gradMain: gradMain,
+      rowData: rowData,
+      total: total,
+      baked: 0,
+      fontSize: fontSize,
+      lineH: lineH,
+      font: fontSize.toFixed(2) + "px " + FONT_STACK,
+      strokeW: Math.max(0.6, fontSize * 0.055)
+    };
+  }
+
+  function bakeRow(a, r) {
+    var cs = a.rowData[r].chars;
+    if (!cs.length) return;
+    var c = a.cctx;
+    c.save();
+    c.font = a.font;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    var i;
+    if (state.mode === "fill") {
+      c.fillStyle = a.grad;
+      c.shadowColor = "rgba(255,45,94,.55)";
+      c.shadowBlur = a.fontSize * 0.45;
+      for (i = 0; i < cs.length; i++) c.fillText(cs[i].ch, cs[i].x, cs[i].y);
+    } else {
+      c.strokeStyle = a.grad;
+      c.lineWidth = a.strokeW;
+      c.shadowColor = "rgba(255,45,94,.5)";
+      c.shadowBlur = a.fontSize * 0.3;
+      for (i = 0; i < cs.length; i++) c.strokeText(cs[i].ch, cs[i].x, cs[i].y);
+    }
+    c.restore();
+  }
+
+  function drawActive(a, revealT) {
+    var c = ctx;
+    c.save();
+    c.font = a.font;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    if (state.mode === "fill") {
+      c.fillStyle = a.gradMain;
+      c.shadowColor = "rgba(255,45,94,.5)";
+      c.shadowBlur = a.fontSize * 0.4;
+    } else {
+      c.strokeStyle = a.gradMain;
+      c.lineWidth = a.strokeW;
+      c.shadowColor = "rgba(255,45,94,.45)";
+      c.shadowBlur = a.fontSize * 0.28;
+    }
+    for (var r = a.baked; r < a.rowData.length; r++) {
+      var cs = a.rowData[r].chars;
+      for (var i = 0; i < cs.length; i++) {
+        var p = (revealT - cs[i].t) / FADE;
+        if (p <= 0) continue;
+        if (p > 1) p = 1;
+        var e = p * p * (3 - 2 * p);
+        c.globalAlpha = e;
+        var yy = cs[i].y + (1 - e) * a.lineH * 0.3;
+        if (state.mode === "fill") c.fillText(cs[i].ch, cs[i].x, yy);
+        else c.strokeText(cs[i].ch, cs[i].x, yy);
+      }
+    }
+    c.restore();
+    c.globalAlpha = 1;
+  }
+
+  function easeOut(x) {
+    var v = x < 0 ? 0 : x > 1 ? 1 : x;
+    return 1 - Math.pow(1 - v, 3);
+  }
+
+  function seedMotes() {
+    motes.length = 0;
+    var n = Math.round(Math.min(46, Math.max(18, view.w * view.h / 26000)));
+    for (var i = 0; i < n; i++) {
+      motes.push({
+        x: Math.random() * view.w,
+        y: Math.random() * view.h,
+        r: 0.6 + Math.random() * 1.6,
+        vy: -6 - Math.random() * 12,
+        vx: (Math.random() - 0.5) * 6,
+        a: 0.1 + Math.random() * 0.32
+      });
+    }
+  }
+
+  function drawMotes(t) {
+    ctx.save();
+    ctx.fillStyle = "#ffb3c4";
+    for (var i = 0; i < motes.length; i++) {
+      var m = motes[i];
+      var yy = ((m.y + t * m.vy) % view.h + view.h) % view.h;
+      var xx = ((m.x + t * m.vx) % view.w + view.w) % view.w;
+      ctx.globalAlpha = m.a;
+      ctx.beginPath();
+      ctx.arc(xx, yy, m.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
+  function updateLabel(a, revealT) {
+    var n = 0;
+    for (var r = 0; r < a.rowData.length; r++) {
+      var cs = a.rowData[r].chars;
+      for (var i = 0; i < cs.length; i++) {
+        if (revealT >= cs[i].t) n++;
+      }
+    }
+    if (n !== shown) {
+      shown = n;
+      countLabel.textContent = n + " / " + a.total;
+    }
+  }
+
+  function draw() {
+    if (!view.w || !view.h) return;
+    ctx.clearRect(0, 0, view.w, view.h);
+    if (!art) art = build();
+    var a = art;
+    if (!a) return;
+
+    var revealT = prefersReduced ? Infinity : (state.time - state.revealStart);
+
+    while (a.baked < a.rowData.length && revealT >= a.rowData[a.baked].endT) {
+      bakeRow(a, a.baked);
+      a.baked++;
+    }
+
+    var t = state.time;
+    var breathe = prefersReduced ? 1 : 1 + Math.sin(t * 1.4) * 0.01;
+    var p = prefersReduced ? 1 : easeOut((t - state.revealStart) / 1.1);
+    var scale = (0.97 + 0.03 * p) * breathe;
+
+    if (!prefersReduced) drawMotes(t);
+
+    ctx.save();
+    ctx.translate(view.w / 2, view.h / 2);
+    ctx.scale(scale, scale);
+    ctx.translate(-view.w / 2, -view.h / 2);
+    ctx.drawImage(a.cache, 0, 0, a.cache.width, a.cache.height, 0, 0, view.w, view.h);
+    if (!prefersReduced) drawActive(a, revealT);
+    ctx.restore();
+
+    updateLabel(a, revealT);
+  }
+
+  function resetArtifact(a) {
+    if (!a) return;
+    var c = a.cctx;
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, a.cache.width, a.cache.height);
+    c.restore();
+    a.baked = 0;
+  }
+
+  function resize() {
+    var rect = cv.parentNode.getBoundingClientRect();
+    var w = Math.max(1, Math.round(rect.width));
+    var h = Math.max(1, Math.round(rect.height));
+    var dpr = Math.min(2.5, window.devicePixelRatio || 1);
+    if (w === view.w && h === view.h && dpr === view.dpr) return;
+    view.w = w;
+    view.h = h;
+    view.dpr = dpr;
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    art = null;
+    shown = -1;
+    seedMotes();
+    draw();
+  }
+
+  function tick(ts) {
+    if (!state.last) state.last = ts;
+    var dt = (ts - state.last) / 1000;
+    if (dt < 0) dt = 0;
+    if (dt > 0.05) dt = 0.05;
+    state.last = ts;
+    state.time += dt;
+    draw();
+    state.raf = requestAnimationFrame(tick);
+  }
+
+  function startLoop() {
+    if (prefersReduced || state.raf) return;
+    state.last = 0;
+    state.raf = requestAnimationFrame(tick);
+  }
+
+  function stopLoop() {
+    if (state.raf) {
+      cancelAnimationFrame(state.raf);
+      state.raf = 0;
+    }
+  }
+
+  function setMode(m) {
+    if (state.mode === m) return;
+    state.mode = m;
+    btnFill.setAttribute("aria-pressed", String(m === "fill"));
+    btnOutline.setAttribute("aria-pressed", String(m === "outline"));
+    resetArtifact(art);
+    state.revealStart = state.time;
+    shown = -1;
+    draw();
+  }
+
+  function replay() {
+    resetArtifact(art);
+    state.revealStart = state.time;
+    shown = -1;
+    draw();
+  }
+
+  btnFill.addEventListener("click", function () { setMode("fill"); });
+  btnOutline.addEventListener("click", function () { setMode("outline"); });
+  btnReplay.addEventListener("click", replay);
+
+  if (mq.addEventListener) {
+    mq.addEventListener("change", function (e) {
+      prefersReduced = e.matches;
+      resetArtifact(art);
+      state.revealStart = state.time;
+      shown = -1;
+      if (prefersReduced) stopLoop();
+      else startLoop();
+      draw();
+    });
+  }
+
+  var ro = null;
+  if (window.ResizeObserver) {
+    ro = new ResizeObserver(function () { resize(); });
+    ro.observe(cv.parentNode);
+  }
+  window.addEventListener("resize", resize);
+  window.addEventListener("orientationchange", function () {
+    setTimeout(resize, 150);
+  });
+
+  resize();
+  if (prefersReduced) draw();
+  else startLoop();
+})();
+</script>
+</body>
+</html>
